@@ -21,160 +21,163 @@
 # hopefully this restriction explains some of the weird choices i have made
 # (such as writing most of this in bash instead of nix...)
 
-main() {
-    generateExtensionsFor "vscode"      # vscode uses ~/.vscode
-    generateExtensionsFor "vscode-oss"  # vscodium uses ~/.vscode-oss
+# for the nix3 `nix develop/shell` commands run the stdenv setup in a proper
+# *derivation* first, and then collect the final values of all environment
+# variables, and *then* opens a shell with those vars set to the same values
+# via a synthesized `.bashrc`.
+# this means that, when this setup-hook is run, it's only inside a derivation,
+# not during shell initialisation, so e.g. $TMPDIR is just /build, we don't
+# have any network access, etc.
+# thus, we need to schedule our code to be run during the `shellHook` instead,
+# which is the only thing that's actually run during the final shell's init.
+#
+# shit sucks
+shellHook="vscodeExtHook; ${shellHook:-}"
 
-    # this is so dumb...
-    # vscode tries to reuse the same extension host if two instances have the same
-    # profile, even if they don't have the same extension dir.
-    # to "fool" it into working correctly (i.e. starting a new extension host), we
-    # have to "create a new profile" and start it using that; thankfully, vscode is
-    # dumb enough to not see through symbolic links, so it's enough to just link to
-    # the original profile, which has the advantage of making sure global changes
-    # the user made in the wrapped vscode are persisted to their actual profile
-    # 5. create link to default vscode user-data-dir
-    local old_data_dir="${XDG_CONFIG_HOME:-${HOME:-~}/.config}/Code"
-    local new_data_dir="${TMPDIR:-$TMP}/Code"
-    if ! [[ -e "$new_data_dir" ]]; then
-        ln --no-target-directory --symbolic "$old_data_dir" "$new_data_dir" || true
-    fi
-}
-
-# $1: variant name "either 'vscode' or 'vscode-oss'"
-generateExtensionsFor() {
-    local ext ext_dir ext_name
-    local variant="$1"
-
-    # if there are no vscodeExtensions specified
-    if [[ -z "${vscodeExtensions:-}" ]]; then
-        # shellcheck disable=SC2016 # those are markdown-style backticks, not a subshell
-        echo -e '\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: vscode-ext-hook used, but `vscodeExtensions` was empty or unset'
-        return
-    fi
-
-    # 1. create a temp folder and start adding base user extensions to it
-    ext_dir="${TMPDIR:-$TMP}/$variant-extensions"
-    mkdir -p -- "$ext_dir"
-
-    for ext in "$HOME/.$variant/extensions/"*; do
-        ext_name="$(stripVersion "$(basename "$ext")")"
-        # don't copy the old extensions.json file
-        if [[ "$ext_name" = "extensions.json" ]]; then
-            continue
+vscodeExtHook() {
+    main() {
+        if (( ${dontAddVscodeExtensions:-0} )); then
+            return
         fi
 
-        # if we've already installed an extension with that name,
-        # that means the user has a somewhat broken setup with duplicate
-        # extensions... just silently skip installing them
-        if [[ -e "$ext_dir/$ext_name" ]]; then
-            continue
+        generateExtensionsFor "vscode"      # vscode uses ~/.vscode
+        generateExtensionsFor "vscode-oss"  # vscodium uses ~/.vscode-oss
+
+        # this is so dumb...
+        # vscode tries to reuse the same extension host if two instances have the same
+        # profile, even if they don't have the same extension dir.
+        # to "fool" it into working correctly (i.e. starting a new extension host), we
+        # have to "create a new profile" and start it using that; thankfully, vscode is
+        # dumb enough to not see through symbolic links, so it's enough to just link to
+        # the original profile, which has the advantage of making sure global changes
+        # the user made in the wrapped vscode are persisted to their actual profile
+        # 5. create link to default vscode user-data-dir
+        local old_data_dir="${XDG_CONFIG_HOME:-${HOME:-~}/.config}/Code"
+        local new_data_dir="${TMPDIR:-$TMP}/Code"
+        if ! [[ -e "$new_data_dir" ]]; then
+            ln --no-target-directory --symbolic "$old_data_dir" "$new_data_dir" || true
+        fi
+    }
+
+    # $1: variant name "either 'vscode' or 'vscode-oss'"
+    generateExtensionsFor() {
+        local ext ext_dir ext_name
+        local variant="$1"
+
+        # if there are no vscodeExtensions specified
+        if [[ -z "${vscodeExtensions:-}" ]]; then
+            # shellcheck disable=SC2016 # those are markdown-style backticks, not a subshell
+            echo -e '\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: vscode-ext-hook used, but `vscodeExtensions` was empty or unset'
+            return
         fi
 
-        ln -s -- "$ext" "$ext_dir/$ext_name"
-        generateSingleManifest "$ext_dir/$ext_name" \
-            > "$ext_dir/$ext_name.manifest.json" \
-        || echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: couldn't parse package.json of user-installed extension \e[1m'$ext_name'\e[0m (is it corrupted?), skipping" >&2
-    done
+        # 1. create a temp folder and start adding base user extensions to it
+        ext_dir="${TMPDIR:-$TMP}/$variant-extensions"
+        mkdir -p -- "$ext_dir"
 
-    # 2. put all the extensions from `$vscodeExtensions` into the temp folder,
-    #    overwriting base ones if they already exist
-
-    # note: unfortunately, mkShell does not have structuredAttrs by default,
-    #       so if `__structuredAttrs` is not set, we need to wordsplit ourselves
-    if (( ! ${__structuredAttrs:-0} )); then
-        read -ra vscodeExtensions <<< "$vscodeExtensions"
-    fi
-
-    for ext in "${vscodeExtensions[@]}"; do
-        # ugly workaround for bash not expanding globs when expected
-        ext_=("$ext/share/vscode/extensions/"*)
-        ext="${ext_[0]}"
-
-        ext_name="$(stripVersion "$(basename "$ext")")"
-
-        # if the extension already exists _and_ it isn't equivalent, then warn the user
-        if [[ -e "$ext_dir/$ext_name" ]]; then
-            # if it's just this exact build of this exact extension, no need to warn, since it is perfectly equivalent
-            if [[ "$(realpath "$ext_dir/$ext_name")" == "$(realpath "$ext")" ]]; then
+        for ext in "$HOME/.$variant/extensions/"*; do
+            ext_name="$(stripVersion "$(basename "$ext")")"
+            # don't copy the old extensions.json file
+            if [[ "$ext_name" = "extensions.json" ]]; then
                 continue
             fi
-            echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: in this shell, the nix-shell-provided extension \e[1m'$ext_name'\e[0m will take precedence over user-installed version" >&2
-            rm "$ext_dir/$ext_name"
+
+            # if we've already installed an extension with that name,
+            # that means the user has a somewhat broken setup with duplicate
+            # extensions... just silently skip installing them
+            if [[ -e "$ext_dir/$ext_name" ]]; then
+                continue
+            fi
+
+            ln -s -- "$ext" "$ext_dir/$ext_name"
+            generateSingleManifest "$ext_dir/$ext_name" \
+                > "$ext_dir/$ext_name.manifest.json" \
+            || echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: couldn't parse package.json of user-installed extension \e[1m'$ext_name'\e[0m (is it corrupted?), skipping" >&2
+        done
+
+        # 2. put all the extensions from `$vscodeExtensions` into the temp folder,
+        #    overwriting base ones if they already exist
+
+        # note: unfortunately, mkShell does not have structuredAttrs by default,
+        #       so if `__structuredAttrs` is not set, we need to wordsplit ourselves
+        if (( ! ${__structuredAttrs:-0} )); then
+            read -ra vscodeExtensions <<< "$vscodeExtensions"
         fi
 
-        ln --no-target-directory --force --symbolic -- "$ext" "$ext_dir/$ext_name"
-        generateSingleManifest "$ext_dir/$ext_name" \
-            > "$ext_dir/$ext_name.manifest.json"
-    done
+        for ext in "${vscodeExtensions[@]}"; do
+            # ugly workaround for bash not expanding globs when expected
+            ext_=("$ext/share/vscode/extensions/"*)
+            ext="${ext_[0]}"
 
-    # 3. generate the `extensions.json` file
-    jq '.' \
-        --slurp "$ext_dir"/*.manifest.json \
-    > "$ext_dir/extensions.json"
+            ext_name="$(stripVersion "$(basename "$ext")")"
 
-    # 4. cleanup temporary manifests
-    # rm "$ext_dir"/*.manifest.json
-}
+            # if the extension already exists _and_ it isn't equivalent, then warn the user
+            if [[ -e "$ext_dir/$ext_name" ]]; then
+                # if it's just this exact build of this exact extension, no need to warn, since it is perfectly equivalent
+                if [[ "$(realpath "$ext_dir/$ext_name")" == "$(realpath "$ext")" ]]; then
+                    continue
+                fi
+                echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: in this shell, the nix-shell-provided extension \e[1m'$ext_name'\e[0m will take precedence over user-installed version" >&2
+                rm "$ext_dir/$ext_name"
+            fi
 
-# the stdenv one is defined after hooks run -_-
-stripHash() {
-    local strippedName casematchOpt=0
-    # On separate line for `set -e`
-    strippedName="$(basename -- "$1")"
-    shopt -q nocasematch && casematchOpt=1
-    shopt -u nocasematch
-    if [[ "$strippedName" =~ ^[a-z0-9]{32}- ]]; then
-        echo "${strippedName:33}"
-    else
-        echo "$strippedName"
-    fi
-    if (( casematchOpt )); then shopt -s nocasematch; fi
-}
+            ln --no-target-directory --force --symbolic -- "$ext" "$ext_dir/$ext_name"
+            generateSingleManifest "$ext_dir/$ext_name" \
+                > "$ext_dir/$ext_name.manifest.json"
+        done
 
-# this removes the version number and build info (e.g. platform), so that
-# overwriting works correctly (e.g. we don't end up with foo-0.2 from the
-# user and foo-0.3 from the shell)
-stripVersion() {
-    local ext_name
-    ext_name="$(basename -- "$1")"
-    echo "${ext_name%%-[0-9]*}"
-}
+        # 3. generate the `extensions.json` file
+        jq '.' \
+            --slurp "$ext_dir"/*.manifest.json \
+        > "$ext_dir/extensions.json"
 
-# $1: extension directory
-generateSingleManifest() {
-    jq '(.publisher + "." + .name) as $extid |
-{
-    identifier: {
-        id: $extid,
-        uuid: ""
-    },
-
-    version: .version,
-
-    relativeLocation: "'"$(basename "$1")"'",
-
-    location: {
-        "$mid": 1,
-        fsPath: "'"$1"'",
-        path: "'"$1"'",
-        scheme: "file",
-    },
-
-    metadata: {
-        id: "",
-        publisherId: "",
-        publisherDisplayName: .publisher,
-        targetPlatform: "undefined",
-        isApplicationScoped: false,
-        updated: false,
-        isPreReleaseVersion: false,
-        installedTimestamp: 0,
-        preRelease: 0
+        # 4. cleanup temporary manifests
+        # rm "$ext_dir"/*.manifest.json
     }
-}' "${1}/package.json"
-}
 
-if (( ! ${dontAddVscodeExtensions:-0} )); then
-    main  
-fi
+    # this removes the version number and build info (e.g. platform), so that
+    # overwriting works correctly (e.g. we don't end up with foo-0.2 from the
+    # user and foo-0.3 from the shell)
+    stripVersion() {
+        local ext_name
+        ext_name="$(basename -- "$1")"
+        echo "${ext_name%%-[0-9]*}"
+    }
+
+    # $1: extension directory
+    generateSingleManifest() {
+        jq '(.publisher + "." + .name) as $extid |
+            {
+                identifier: {
+                    id: $extid,
+                    uuid: ""
+                },
+
+                version: .version,
+
+                relativeLocation: "'"$(basename "$1")"'",
+
+                location: {
+                    "$mid": 1,
+                    fsPath: "'"$1"'",
+                    path: "'"$1"'",
+                    scheme: "file",
+                },
+
+                metadata: {
+                    id: "",
+                    publisherId: "",
+                    publisherDisplayName: .publisher,
+                    targetPlatform: "undefined",
+                    isApplicationScoped: false,
+                    updated: false,
+                    isPreReleaseVersion: false,
+                    installedTimestamp: 0,
+                    preRelease: 0
+                }
+            }
+        ' "${1}/package.json"
+    }
+
+    main
+}
