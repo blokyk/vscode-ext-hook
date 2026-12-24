@@ -90,7 +90,7 @@ vscodeExtHook() {
             fi
 
             ln -s -- "$ext" "$ext_dir/$ext_name"
-            generateSingleManifest "$ext_dir/$ext_name" \
+            _generateIndividualVscodeExtManifest "$ext_dir/$ext_name" \
                 > "$ext_dir/$ext_name.manifest.json" \
             || echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: couldn't parse package.json of user-installed extension \e[1m'$ext_name'\e[0m (is it corrupted?), skipping" >&2
         done
@@ -111,41 +111,45 @@ vscodeExtHook() {
 
             ext_name="$(stripVersion "$(basename "$ext")")"
 
-            # if the extension already exists _and_ it isn't equivalent, then warn the user
-            if [[ -e "$ext_dir/$ext_name" ]]; then
-                # if it's just this exact build of this exact extension, no need to warn, since it is perfectly equivalent
-                if [[ "$(realpath "$ext_dir/$ext_name")" == "$(realpath "$ext")" ]]; then
-                    continue
-                fi
-                echo -e "\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: in this shell, the nix-shell-provided extension \e[1m'$ext_name'\e[0m will take precedence over user-installed version" >&2
-                rm "$ext_dir/$ext_name"
-            fi
-
-            ln --no-target-directory --force --symbolic -- "$ext" "$ext_dir/$ext_name"
-            generateSingleManifest "$ext_dir/$ext_name" \
-                > "$ext_dir/$ext_name.manifest.json"
+            _installVscodeExtension "$ext" "$ext_dir/$ext_name" || continue
         done
 
         # 3. generate the `extensions.json` file
-        jq '.' \
-            --slurp "$ext_dir"/*.manifest.json \
-        > "$ext_dir/extensions.json"
+        _generateGlobalVscodeExtManifest "$ext_dir"
 
         # 4. cleanup temporary manifests
         # rm "$ext_dir"/*.manifest.json
     }
 
-    # this removes the version number and build info (e.g. platform), so that
-    # overwriting works correctly (e.g. we don't end up with foo-0.2 from the
-    # user and foo-0.3 from the shell)
-    stripVersion() {
-        local ext_name
-        ext_name="$(basename -- "$1")"
-        echo "${ext_name%%-[0-9]*}"
+    # $1: original extension directory (i.e. nix store directory)
+    # $2: destination dir ($ext_dir/$ext_name)
+    _installVscodeExtension() {
+        src_dir="$1"
+        dst_dir="$2"
+
+        # if the extension already exists _and_ it isn't equivalent, then warn the user
+        if [[ -e "$dst_dir" ]]; then
+            # if it's just this exact build of this exact extension, no need to warn, since it is perfectly equivalent
+            if [[ "$(realpath "$dst_dir")" == "$(realpath "$src_dir")" ]]; then
+                return
+            fi
+
+            # warn the user it'll be overwritten, and the delete the symbolic link
+            echo -e "\e[1;33mWARN\e[22m[vscode-ext-hook]\e[0m: in this shell, the nix-shell-provided extension \e[1m'$(basename "$dst_dir")'\e[0m will take precedence over user-installed version" >&2
+            rm "$dst_dir"
+        fi
+
+        # link the original extension's directory into
+        ln --no-target-directory --force --symbolic -- "$src_dir" "$dst_dir"
+        _generateIndividualVscodeExtManifest "$dst_dir" \
+            > "$dst_dir.manifest.json"
+
     }
+    # ! if this name is ever changed, also update `install-ext.sh`
+    export -f _installVscodeExtension
 
     # $1: extension directory
-    generateSingleManifest() {
+    _generateIndividualVscodeExtManifest() {
         jq '(.publisher + "." + .name) as $extid |
             {
                 identifier: {
@@ -177,6 +181,24 @@ vscodeExtHook() {
                 }
             }
         ' "${1}/package.json"
+    }
+    export -f _generateIndividualVscodeExtManifest
+
+    # $1: directory containing all extension manifests
+    _generateGlobalVscodeExtManifest() {
+        jq '.' \
+            --slurp "$1"/*.manifest.json \
+        > "$1/extensions.json"
+    }
+    export -f _generateGlobalVscodeExtManifest
+
+    # this removes the version number and build info (e.g. platform), so that
+    # overwriting works correctly (e.g. we don't end up with foo-0.2 from the
+    # user and foo-0.3 from the shell)
+    stripVersion() {
+        local ext_name
+        ext_name="$(basename -- "$1")"
+        echo "${ext_name%%-[0-9]*}"
     }
 
     main
