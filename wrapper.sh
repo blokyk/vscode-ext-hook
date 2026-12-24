@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 
-if [[ "$0" = "codium" ]]; then
+basename="$(basename "$0")"
+
+if [[ "$basename" = "codium" ]]; then
     ext_dir="${TMPDIR:-$TMP}/vscode-oss-extensions"
 else
     ext_dir="${TMPDIR:-$TMP}/vscode-extensions"
@@ -19,5 +21,5 @@ PATH="${PATH//:$our_path:/:}"
 PATH="${PATH#:}"
 PATH="${PATH%:}"
 
-exec "$(basename "$0")" --extensions-dir "$ext_dir" --user-data-dir "${TMPDIR:-$TMP}/Code" "${@}"
+exec "$basename" --extensions-dir "$ext_dir" --user-data-dir "${TMPDIR:-$TMP}/Code" "$@"
 
