@@ -1,13 +1,18 @@
 {
-  jq,
   lib,
+  path, # the path of this nixpkgs instance
+
   linkFarm,
   writeShellApplication,
+
+  curl,
+  jq,
 }:
 let
   wrapper = writeShellApplication {
     name = "vscode-extensions-wrapper.sh";
     text = builtins.readFile ./wrapper.sh;
+    runtimeInputs = [ install-vscode-ext ];
     inheritPath = true; # VERY important
   };
 
@@ -16,6 +21,14 @@ let
     text = builtins.readFile ./hook.sh;
     runtimeInputs = [ jq ];
     inheritPath = true; # VERY important
+  };
+
+  install-vscode-ext = writeShellApplication {
+    name = "install-vscode-ext";
+    text = builtins.readFile ./install-ext.sh;
+    runtimeInputs = [ curl jq ];
+    runtimeEnv.nixpkgsPath = "${toString path}";
+    inheritPath = true; # so that we inherit the ambiant nix impl
   };
 in
 linkFarm "vscode-ext-hook" [
