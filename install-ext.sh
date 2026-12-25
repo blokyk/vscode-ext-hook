@@ -123,13 +123,16 @@ getExtPath() {
     if [[ "$version" == "latest" ]] && storePath="$(getNixExt)"; then
         echo "$storePath"
         return
-    elif
-        (( $? != 2 )) && # getNixExt returns 2 if the extension was unfree/broken/etc.
-        storePath="$(getMktplcExt)"; then
-        echo "$storePath"
-        return
+    elif (( $? != 2 )); then # getNixExt returns 2 if the extension was unfree/broken/etc.
+        if storePath="$(getMktplcExt)"; then
+            echo "$storePath"
+            return
+        else
+            error "couldn't find or download extension $publisher.$name@$version on the $mktplc marketplace"
+            return 1
+        fi
     else
-        error "couldn't find or download extension $publisher.$name@$version on the $mktplc marketplace"
+        # we should only get here when getNixExt said that the extension is unfree/broken
         return 1
     fi
 }
