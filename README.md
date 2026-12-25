@@ -6,9 +6,7 @@ installed if the user has vscode/vscodium.
 ```nix
 let
     pkgs = import <nixpkgs> { };
-    # by default, vscode-ext-hook will use a pinned version of nixpkgs,
-    # but you can also pass `pkgs = ...` if you want to override it
-    vscode-ext-hook = pkgs.callPackage pins.vscode-ext-hook { };
+    vscode-ext-hook = import pins.vscode-ext-hook { inherit pkgs; };
 in
 pkgs.mkShell {
     packages = with pkgs; [
@@ -70,6 +68,73 @@ seldom-used `.vscode/extensions.json` file. Eventually, I'd even like to
 > [!TIP]
 > If you don't care about these features, you should use
 > `pkgs.vscode-with-extensions`, which is a lot cleaner and more practical.
+
+## Installation
+
+To use `vscode-ext-hook`, you can use any pinning method you like to get the
+source code:
+
+
+- <details>
+    <summary>
+      using <a href="https://github.com/andir/npins">npins</a>
+    </summary>
+
+  ```sh
+  npins add github blokyk vscode-ext-hook -b main
+  ```
+
+  </details>
+
+- <details>
+    <summary>
+      using <a href="https://nix.dev/tutorials/first-steps/towards-reproducibility-pinning-nixpkgs#pinning-packages-with-urls-inside-a-nix-expression">
+        <code>fetchTarball</code>
+      </a>
+    </summary>
+
+  ```nix
+  let
+    pkgs = import <nixpkgs> {};
+    # change out the commit hash when you want to update
+    vscode-ext-hook = fetchTarball "https://github.com/blokyk/vscode-ext-hook/archive/ec870e19a24d4fa3ab70ac1c6f2a4f91b5ad57b6.tar.gz";
+  in ...
+  ```
+
+  </details>
+
+- <details>
+    <summary>
+      using <a href="https://wiki.nixos.org/wiki/Flakes">Flakes</a>
+    </summary>
+
+  ```nix
+  {
+    inputs = {
+      nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+      vscode-ext-hook = {
+        url = "github:blokyk/vscode-ext-hook";
+        flake = false;
+      };
+    };
+  }
+  ```
+
+  </details>
+
+Once you have the source code, you can simply import it like this:
+
+```nix
+let
+  pkgs = ...;
+  vscode-ext-hook = import vscode-ext-hook-src { inherit pkgs; };
+in ...
+```
+
+It is slightly recommended to pass your own instance of nixpkgs here; although
+`vscode-ext-hook` will fallback on a pinned version if you forego the
+`inherit pkgs`, that version might not always be up-to-date, and can thus cause
+unnecessary rebuilds.
 
 ## Support
 
