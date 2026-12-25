@@ -66,7 +66,7 @@ getMktplcExt() {
         mktplcRef='publisher = "'"$publisher"'"; name = "'"$name"'"; version = "'"$resolvedVersion"'"'
         case "$mktplc" in
             microsoft)
-                echo 'pkgs.extensionFromVscodeMarketplace { '"$mktplcRef"'; hash = "'"$vsixHash"'"; }'
+                echo 'pkgs.vscode-utils.extensionFromVscodeMarketplace { '"$mktplcRef"'; hash = "'"$vsixHash"'"; }'
                 ;;
             open-vsx)
                 echo "TODO: nixpkgs doesn't support open-vsx at all :("
