@@ -36,8 +36,10 @@ shellHook="vscodeExtHook; ${shellHook:-}"
 
 vscodeExtHook() {
     main() {
+        # if the user requests we don't add vscode extensions, we can just set the list to empty,
+        # to ensure that we still initialise the synthesized extension directory etc.
         if (( ${dontAddVscodeExtensions:-0} )); then
-            return
+            vscodeExtensions=
         fi
 
         generateExtensionsFor "vscode"      # vscode uses ~/.vscode
@@ -64,11 +66,14 @@ vscodeExtHook() {
         local ext ext_dir ext_name
         local variant="$1"
 
-        # if there are no vscodeExtensions specified
-        if [[ -z "${vscodeExtensions:-}" ]]; then
+        # if there are no vscodeExtensions specified (and dontAddVscodeExtensions isn't set)
+        if [[ -z "${vscodeExtensions:-}" ]] && ! (( ${dontAddVscodeExtensions:-0} )); then
             # shellcheck disable=SC2016 # those are markdown-style backticks, not a subshell
             echo -e '\e[1;33mWARN\e[0;33m[vscode-ext-hook]\e[0m: vscode-ext-hook used, but `vscodeExtensions` was empty or unset'
-            return
+
+            # instead of exiting, we still keep going (with an empty vscodeExtensions),
+            # so that the extension folder gets created
+            vscodeExtensions=
         fi
 
         # 1. create a temp folder and start adding base user extensions to it
@@ -143,7 +148,6 @@ vscodeExtHook() {
         ln --no-target-directory --force --symbolic -- "$src_dir" "$dst_dir"
         _generateIndividualVscodeExtManifest "$dst_dir" \
             > "$dst_dir.manifest.json"
-
     }
     # ! if this name is ever changed, also update `install-ext.sh`
     export -f _installVscodeExtension
@@ -188,7 +192,7 @@ vscodeExtHook() {
     _generateGlobalVscodeExtManifest() {
         jq '.' \
             --slurp "$1"/*.manifest.json \
-        > "$1/extensions.json"
+        > "$1/extensions.json" < /dev/null # </dev/null to ensure we don't read anything if the glob expands to nothing
     }
     export -f _generateGlobalVscodeExtManifest
 
