@@ -22,6 +22,7 @@ fi
 
 publisher="${BASH_REMATCH[1]}"
 name="${BASH_REMATCH[2]}"
+versionWasSet="${BASH_REMATCH[4]:+1}"; versionWasSet="${versionWasSet:-0}"
 version="${BASH_REMATCH[4]:-latest}" # [3] is `@1.2.3`, [4] is `1.2.3`
 
 mktplc="${2:-microsoft}"
@@ -120,7 +121,7 @@ getMktplcExt() {
 
 getExtPath() {
     # only try to fetch a nix-packaged version IF the user didn't specify a version
-    if [[ "$version" == "latest" ]] && storePath="$(getNixExt)"; then
+    if ! (( versionWasSet )) && storePath="$(getNixExt)"; then
         echo "$storePath"
         return
     elif (( $? != 2 )); then # getNixExt returns 2 if the extension was unfree/broken/etc.
