@@ -205,5 +205,8 @@ vscodeExtHook() {
         echo "${ext_name%%-[0-9]*}"
     }
 
-    main
+    # (easiest way to set options and have them unset on exit is just to use a subshell :p)
+    # 'nullglob' ensures that globs expand to nothing if there are no matches, instead of
+    # just being treated as verbatim strings
+    (shopt -s nullglob; main)
 }
